@@ -1,0 +1,31 @@
+{
+  "note": "The default series (D170, Credit-series Q3, D235). Never edit: every value is inside the series id.",
+  "params": {
+    "hash": 2,
+    "supply_per_credit": 100000000000000,
+    "pool_size": 32,
+    "min_layer_strength": 24,
+    "min_entry_strength": 20,
+    "policy_types": [
+      1
+    ],
+    "key_algorithms": [
+      1,
+      8,
+      9,
+      10,
+      11
+    ],
+    "max_witness_size": 131072,
+    "min_pools_per_batch": 32,
+    "max_pools_per_batch": 32,
+    "max_batches": 32,
+    "allow_open": true,
+    "allow_closed": false,
+    "allow_issuer": false,
+    "allow_rotation": false
+  },
+  "encoded_params": "0300000000000000000000000000000000000000000000000000000000000000000000000200005af3107a40000000000000000020001800140000000100000001000000050000000100000008000000090000000a0000000b0000000000020000000000000000002000000000000000200000000000000020010000000000000000000000000000000000000000000000000000000000000000000000",
+  "series_id": "f4e267b272073f4d0f277e6760f01b43ac50426b30645b160f4b1898063aa241",
+  "pools": 1024
+}

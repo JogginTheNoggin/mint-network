@@ -1,0 +1,382 @@
+/* The look (GUI round 5): cool greys, a gunmetal frame and one blue, after
+   the network site's hard surfaces, with no logo, so it suits any series.
+   The frame and the cards are hard-edged; what is inside a card (buttons,
+   fields, marks) is softly rounded. Every colour is a token here; dark is
+   steel grey. */
+:root {
+  --bg: #f1f3f7; --panel: #ffffff; --ink: #131b2a; --muted: #586377;
+  --line: #d5dae3; --edge: #aab3c0; --accent: #1c4fd1; --accent-ink: #ffffff;
+  --term-bg: #1b222e; --term-ink: #e8ecf2; --term-err: #ffada5; --term-note: #a3aebf; --term-echo: #5fe0f2;
+  --ok: #1f7a4d; --bad: #b3261e; --live: #8a5a00;
+  --gun: #222b3a; --gun-2: #2c3749; --gun-line: #46536a; --gun-ink: #eef1f6; --gun-muted: #b6c0d0;
+  --gun-faint: #8f9bb0; --gun-signal: #5fe0f2; --gun-live: #f0c674;
+  --cut: 12px; --round: 7px;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #2f3744; --panel: #3a4454; --ink: #f2f4f8; --muted: #bcc5d2;
+    --line: #556175; --edge: #76839a; --accent: #b0ccff; --accent-ink: #10192a;
+    --ok: #7fd6a4; --bad: #ffada5; --live: #f0c674;
+    --gun: #232b38; --gun-2: #2e3848;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #2f3744; --panel: #3a4454; --ink: #f2f4f8; --muted: #bcc5d2;
+  --line: #556175; --edge: #76839a; --accent: #b0ccff; --accent-ink: #10192a;
+  --ok: #7fd6a4; --bad: #ffada5; --live: #f0c674;
+  --gun: #232b38; --gun-2: #2e3848;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); display: flex; flex-direction: column; }
+code, pre, input, select, textarea { font-family: var(--mono); }
+.top { display: flex; gap: 12px; align-items: baseline; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.brand { font-weight: 700; letter-spacing: .02em; }
+.badge { font-size: 12px; padding: 1px 8px; border: 1px solid currentColor; white-space: nowrap; }
+.badge.view-only { color: var(--live); }
+.where { color: var(--muted); font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.version { color: var(--muted); font-family: var(--mono); font-size: 12px; white-space: nowrap; margin-left: auto; }
+.layout { flex: 1; display: flex; min-height: 0; }
+#nav { width: 170px; flex: none; border-right: 1px solid var(--line); padding: 8px 0; overflow-y: auto; background: var(--panel); }
+#nav a { display: block; padding: 6px 16px; color: var(--ink); text-decoration: none; }
+#nav a:hover { background: var(--bg); }
+#nav a.active { color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 var(--accent); }
+main { flex: 1; min-width: 0; display: flex; }
+.pane { flex: 1; min-width: 0; overflow: auto; padding: 16px; }
+.pane[hidden] { display: none; }
+h1 { font-size: 18px; margin: 0 0 8px; }
+h2 { font-size: 15px; margin: 20px 0 8px; }
+.hint { color: var(--muted); margin: 0 0 12px; }
+button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+input, select, textarea { font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+
+.terminal { display: flex; flex-direction: column; height: 100%; min-height: 300px; overflow: hidden; background: var(--term-bg); color: var(--term-ink); }
+.term-bar { display: flex; gap: 8px; align-items: center; padding: 6px 10px; font-size: 12px; color: var(--term-note); border-bottom: 1px solid var(--gun-line); }
+.term-bar code { color: var(--term-ink); }
+.term-bar button { background: transparent; color: var(--term-ink); border-color: var(--gun-line); font-size: 12px; }
+.spacer { flex: 1; }
+.term-out { flex: 1; margin: 0; padding: 10px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 13px; outline: none; background: var(--term-bg); color: var(--term-ink); }
+.term-out .err { color: var(--term-err); }
+.term-out .note { color: var(--term-note); }
+.term-out .echo { color: var(--term-echo); }
+.term-in { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--gun-line); }
+.term-in .prompt { color: var(--term-echo); font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+.term-in input { flex: 1; background: transparent; border: none; color: var(--term-ink); outline: none; font-size: 13px; }
+
+.jobs .job { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.jobs .job code { flex: 1; min-width: 200px; word-break: break-all; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .live { color: var(--live); }
+.job-out { margin-top: 12px; min-height: 120px; max-height: 50vh; }
+
+@media (max-width: 640px) {
+  .layout { flex-direction: column; }
+  #nav { width: auto; display: flex; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--line); padding: 0; }
+  #nav a { white-space: nowrap; padding: 8px 12px; }
+  #nav a.active { box-shadow: inset 0 -3px var(--accent); }
+}
+.job-out:empty { display: none; }
+
+.panel { background: var(--panel); border: 1px solid var(--line); padding: 12px 14px; margin: 0 0 14px; max-width: 1100px; }
+.panel-head { display: flex; align-items: center; gap: 10px; }
+.panel-head h2 { margin: 0; flex: 1; }
+.panel .hint { margin: 6px 0 8px; }
+.cmd { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 12px; flex-wrap: wrap; }
+.cmd-label { color: var(--muted); }
+/* Command lines show only when Settings turns them on (R41): the views are
+   the way to act; the line is there to learn or script from. */
+html:not(.show-cmds) .cmd { display: none; }
+.cmd code { flex: 1; min-width: 0; padding: 3px 6px; background: var(--bg); word-break: break-all; }
+button.small { font-size: 12px; padding: 2px 8px; }
+button.danger { background: var(--bad); border-color: var(--bad); color: var(--accent-ink); }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 14px; }
+.fields label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+/* display: flex beats the hidden attribute, so a field only: hides stayed drawn (GREEN-032). */
+.fields label[hidden], .fields fieldset[hidden] { display: none; }
+/* A required field says so before it is run, not after (GUI-026,
+   GUI-GREEN-050); it follows the field, so one hidden by only: is not. */
+.fields label:has(> input:required, > select:required) > span::after { content: " (required)"; color: var(--muted); font-weight: normal; }
+.fields label.check { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 6px; }
+.fields small { color: var(--muted); }
+.fields .actions { grid-column: 1 / -1; }
+.fields .limit-fields { display: contents; }
+.area:empty { display: none; }
+.run-bar { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 12px; }
+.run-status { font-size: 12px; }
+.run-status.waiting { color: var(--muted); font-weight: 600; }
+/* Stop asked, but the command runs on and holds a job slot (GUI-028). */
+.run-status.stop-pending { color: var(--bad); font-weight: 600; }
+.live-out, .text-out { margin: 6px 0 0; padding: 8px 10px; background: var(--term-bg); color: var(--term-ink); white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 340px; overflow: auto; }
+.live-out:empty { display: none; }
+.text-out.err, .live-out .err { color: var(--term-err); }
+.ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.ask[hidden] { display: none; }
+.ask label { font-family: var(--mono); font-size: 12px; }
+.ask input { flex: 1; max-width: 360px; }
+.result { margin-top: 8px; }
+.table-wrap { overflow-x: auto; }
+table.data { border-collapse: collapse; font-size: 12px; }
+table.data th, table.data td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.data th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 0; font-size: 12px; }
+dl.kv dt { color: var(--muted); }
+dl.kv dd { margin: 0; min-width: 0; }
+ul.list { margin: 0; padding-left: 18px; }
+.hex { cursor: copy; font-size: 12px; }
+.hex.copied { color: var(--ok); }
+.nil { color: var(--muted); }
+.yes { color: var(--ok); }
+.num { font-variant-numeric: tabular-nums; }
+details summary { cursor: pointer; color: var(--accent); }
+
+/* Getting started */
+.steps { padding-left: 20px; max-width: 760px; }
+.steps li { margin-bottom: 14px; }
+.steps h2 { margin: 0 0 2px; }
+.steps p { margin: 0 0 6px; color: var(--muted); }
+.step-cmd { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.step-cmd code { background: var(--panel); border: 1px solid var(--line); padding: 3px 8px; }
+
+/* Accessibility */
+.skip { position: absolute; left: -9999px; top: 0; background: var(--accent); color: var(--accent-ink); padding: 6px 12px; z-index: 10; }
+.skip:focus { left: 8px; top: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.term-in input:focus-visible { outline: none; }
+main:focus { outline: none; }
+
+/* Watch */
+table.events td { white-space: nowrap; }
+/* Only the newest rows are laid out while live (ORANGE-001), in a box of
+   their own so the page around them is not laid out again. */
+table.events:not(.all) tbody tr:nth-child(n+201) { display: none; }
+.events-wrap { max-height: 70vh; overflow: auto; contain: content; }
+table.events tr.ev { cursor: pointer; }
+table.events tr.ev:hover, table.events tr.ev:focus { background: var(--bg); outline: none; }
+.kind { padding: 0 6px; border: 1px solid var(--line); font-family: var(--mono); font-size: 11px; }
+.kind-selected { color: var(--ok); border-color: var(--ok); }
+.kind-reverted, .kind-dropped { color: var(--bad); border-color: var(--bad); }
+.kind-switch { color: var(--live); border-color: var(--live); }
+.counts { margin: 4px 0; font-family: var(--mono); font-size: 12px; }
+.event-detail:not(:empty) { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+
+/* Next steps under errors, and empty states */
+.next-step { margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--bg); font-size: 13px; }
+.next-step a { color: var(--accent); font-weight: 600; }
+.hint.empty { font-style: italic; }
+
+/* Jobs filters */
+.job-tools { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; font-size: 13px; }
+.job-tools input[type=search] { min-width: 220px; }
+.job-tools label { display: flex; gap: 4px; align-items: center; color: var(--muted); }
+.jobs .job time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 72px; }
+.jobs .job .count { color: var(--muted); font-size: 12px; }
+
+/* Narrow windows: a view menu instead of tabs that scroll out of sight */
+#nav-menu { display: none; }
+@media (max-width: 640px) {
+  #nav-menu { display: block; margin: 8px 16px; font: 14px var(--sans); padding: 6px 8px; }
+  .layout #nav { display: none; }
+  .term-bar > span:first-child { display: none; }
+  .pane { padding: 12px; }
+}
+
+/* Users who ask for more contrast get firmer text and lines, in either theme */
+@media (prefers-contrast: more) {
+  :root { --muted: #2b3442; --line: #6f7b8e; }
+  :root[data-theme="dark"] { --muted: #dde2ea; --line: #93a0b5; }
+  button, input, select, textarea { border-width: 2px; }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --muted: #dde2ea; --line: #93a0b5; }
+}
+
+/* Watch kinds, and look-up links next to ids */
+fieldset.kinds { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 14px; border: 1px solid var(--line); padding: 4px 10px 6px; margin: 0; font-size: 12px; color: var(--muted); }
+fieldset.kinds legend { padding: 0 4px; }
+fieldset.kinds label.check { display: flex; flex-direction: row; align-items: center; gap: 4px; color: var(--ink); }
+.hex-wrap { white-space: nowrap; }
+a.lookup { font-size: 11px; color: var(--accent); margin-left: 2px; }
+
+/* A view with a job running in the background (Watch). */
+#nav a.busy::after { content: " \25CF"; color: var(--live); }
+.node-banner { border: 1px solid var(--live); padding: 8px 12px; margin: 8px 0 12px; color: var(--live); }
+details.no-node > summary { cursor: pointer; color: var(--muted); }
+
+/* Links follow the theme everywhere (the node banner used the browser's blue) */
+main a:not(.skip) { color: var(--accent); }
+.node-banner a { font-weight: 600; }
+
+/* The Wallet view's one wallet file */
+.wallet-pick { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.wallet-pick label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.wallet-pick input { min-width: 280px; }
+.wallet-pick small { flex-basis: 100%; margin: 0; }
+/* On a narrow screen each picker field takes the panel's width and no
+   more, so the panel's clip never cuts an input (GUI/Red note, #442). */
+@media (max-width: 640px) {
+  .wallet-pick label { flex: 1 1 100%; min-width: 0; }
+  .wallet-pick input { min-width: 0; width: 100%; flex: 1 1 auto; }
+}
+button.copy-out { margin-top: 6px; }
+
+/* The picture of a history page (History, Search with filters) */
+.history-filter { margin-top: 18px; }
+
+/* Node: the poon doctor checklist */
+ul.doctor { list-style: none; margin: 4px 0; padding: 0; }
+ul.doctor li { padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+ul.doctor strong { margin-right: 4px; }
+.pill { display: inline-block; min-width: 40px; margin-right: 8px; padding: 0 6px; font: 11px var(--mono); text-align: center; border: 1px solid currentColor; }
+.pill-ok { color: var(--ok); } .pill-warn { color: var(--live); } .pill-fail { color: var(--bad); } .pill-skip { color: var(--muted); }
+.doctor-fix { margin: 3px 0 0 56px; color: var(--muted); }
+details.raw { margin-top: 6px; font-size: 12px; }
+/* Work: the grind rate over the last progress lines. */
+.rate-chart { width: 100%; max-width: 600px; height: 80px; display: block; }
+.rate-chart polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.grind-plan h3 { font-size: 14px; margin: 8px 0 4px; }
+
+/* Work: the jobs table */
+table.grind-jobs td { vertical-align: top; }
+table.grind-jobs .hint { margin: 2px 0 0; font-size: 11px; }
+
+/* The jump list at the top of a long view (GREEN-030). The view list's
+   rules name #nav, so this nav is not drawn as a sidebar
+   (GUI-GREEN-060). */
+nav.jump { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; color: var(--muted); margin: 0 0 12px; }
+nav.jump button { font-size: 12px; padding: 2px 8px; }
+a.step-view { font-size: 13px; }
+
+/* A key kept off this machine, step by step (GUI-GREEN-061) */
+.cold-steps { margin: 8px 0 0; padding-left: 22px; }
+.cold-steps li { margin: 6px 0; }
+.cold-steps button { margin-left: 2px; }
+
+/* The History view (R41). */
+.history-search { display: flex; gap: 8px; max-width: 1100px; margin: 0 0 10px; }
+.history-search input { flex: 1; min-width: 0; font-family: var(--mono); }
+.crumbs { font-size: 13px; margin: 0 0 10px; color: var(--muted); }
+.crumbs a { font-weight: 600; }
+.history-summary { margin: 6px 0; font-weight: 600; }
+.clickable tbody tr { cursor: pointer; }
+.clickable tbody tr:hover { background: var(--bg); }
+.history-pages { display: flex; gap: 12px; margin: 8px 0 0; }
+.history-pages a, .history-older a { font-weight: 600; }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 6px 0; }
+dl.facts dt { color: var(--muted); }
+dl.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.history-balance { font-size: 18px; }
+.history-raw pre { white-space: pre-wrap; word-break: break-all; }
+.steps .step-done { margin-left: 6px; vertical-align: middle; }
+.step-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+
+/* The network badge (GUI-038): a test network's coins are worth nothing,
+   so it is drawn so it cannot be missed. */
+.badge.network { white-space: nowrap; }
+.badge.network-test { background: var(--live); color: var(--panel); border-color: var(--live); font-weight: 600; }
+.badge.network-real { color: var(--muted); }
+
+/* ---- GUI round 5: layout and ease of use ---- */
+body { font: 15px/1.5 var(--sans); }
+input, select, textarea { font-family: var(--sans); font-size: 14px; padding: 6px 9px; }
+input::placeholder { color: var(--muted); opacity: .8; }
+.history-search input, .term-in input, .hex, code, pre { font-family: var(--mono); }
+.top { padding: 10px 20px; align-items: center; gap: 14px; }
+.brand { font-size: 16px; letter-spacing: .08em; text-transform: uppercase; }
+#nav { width: 210px; padding: 10px 0 20px; }
+#nav a { padding: 7px 20px; font-size: 14.5px; }
+/* The view list in groups (app.js GROUPS). */
+.nav-group { margin: 16px 20px 4px; font-size: 11px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--gun-faint); }
+.pane { padding: 24px 28px 48px; }
+.pane > h1 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.01em; }
+.pane > .hint { font-size: 15px; margin-bottom: 18px; max-width: 760px; }
+.panel { padding: 16px 20px 18px; margin-bottom: 18px; max-width: 1040px; }
+.panel-head h2 { font-size: 16.5px; }
+button { padding: 6px 14px; font-weight: 500; }
+button.small { padding: 3px 10px; }
+button.primary { font-weight: 600; }
+.fields { gap: 12px 18px; }
+.fields label { font-size: 13px; gap: 4px; }
+table.data { font-size: 13.5px; }
+table.data th, table.data td { padding: 7px 18px 7px 0; }
+table.data th { font-size: 12.5px; }
+dl.kv, dl.facts { font-size: 13.5px; }
+nav.jump { margin-bottom: 16px; }
+nav.jump button { padding: 3px 11px; }
+.badge { font-size: 12px; padding: 2px 10px; }
+.history-summary { font-size: 15px; }
+
+/* Getting started: each step is a numbered card, and the number turns
+   into a check when poon doctor says the step is done. */
+.steps { list-style: none; padding: 0; counter-reset: step; max-width: 820px; }
+.steps li.step { counter-increment: step; position: relative; background: var(--panel); padding: 14px 18px 14px 64px; margin-bottom: 12px; }
+.steps li.step::before { content: counter(step); position: absolute; left: 18px; top: 14px; width: 30px; height: 30px; display: grid; place-items: center; font-weight: 700; font-size: 14px; border: 2px solid var(--line); color: var(--muted); background: var(--bg); }
+.steps li.step:has(.step-done:not([hidden]))::before { content: "\2713"; background: var(--ok); border-color: var(--ok); color: var(--accent-ink); }
+.steps h2 { font-size: 16px; }
+.steps p { font-size: 14px; max-width: 640px; }
+a.step-view { text-underline-offset: 3px; }
+
+/* Status marks are filled, so a pass, a warning and a failure differ at a
+   glance. display: inline-block beats the hidden attribute, so a step's
+   "done" showed before the step was done. */
+.pill { font: 700 10.5px var(--sans); text-transform: uppercase; letter-spacing: .06em; padding: 2px 8px; min-width: 46px; border: none; color: var(--accent-ink); }
+.pill[hidden] { display: none; }
+.pill-ok { background: var(--ok); color: var(--accent-ink); } .pill-warn { background: var(--live); color: var(--accent-ink); }
+.pill-fail { background: var(--bad); color: var(--accent-ink); } .pill-skip { background: var(--muted); color: var(--panel); }
+.steps .step-done { background: none; color: var(--ok); padding: 0; min-width: 0; font-size: 12px; }
+ul.doctor li { padding: 8px 0; font-size: 14px; }
+.doctor-fix { margin-left: 62px; }
+
+/* ---- GUI round 5: the steel look ---- */
+/* The frame: a gunmetal header and view list, the same in both themes. */
+.top { background: var(--gun); color: var(--gun-ink); border-bottom: 1px solid var(--gun-line); }
+.top .where, .top .version, .badge.network-real { color: var(--gun-muted); }
+.top .badge.view-only { color: var(--gun-live); }
+.badge.network-test { background: var(--gun-signal); border-color: var(--gun-signal); color: var(--gun); }
+#nav { background: var(--gun); border-right: 0; }
+#nav a { color: var(--gun-muted); }
+#nav a:hover { background: var(--gun-2); color: var(--gun-ink); }
+#nav a.active { color: var(--gun-ink); background: var(--gun-2); box-shadow: inset 3px 0 var(--gun-signal); font-weight: 600; }
+#nav a.busy::after { color: var(--gun-live); }
+.top :focus-visible, #nav :focus-visible { outline-color: var(--gun-signal); }
+/* Panels and step cards: a plate with a firmer top edge and one cut corner. */
+.panel, .steps li.step { border: 1px solid var(--line); border-top: 3px solid var(--edge); clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%); }
+/* Inside a card things are softly rounded: plain buttons, and blue for
+   the one main action of a form. */
+button, input, select, textarea, fieldset.kinds, .step-cmd code, .node-banner { border-radius: var(--round); }
+.cmd code, .kind { border-radius: 4px; }
+.live-out, .text-out, .job-out, .terminal { border-radius: 8px; }
+.badge, .pill, nav.jump button { border-radius: 999px; }
+.steps li.step::before { border-radius: 50%; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+nav.jump button { background: transparent; color: var(--ink); border-color: var(--line); }
+.term-bar button { background: transparent; color: var(--term-ink); border-color: var(--gun-line); }
+
+@media (max-width: 640px) {
+  .pane { padding: 14px 14px 32px; }
+  .steps li.step { padding-left: 56px; }
+  .steps li.step::before { left: 14px; }
+}
+@media (prefers-contrast: more) {
+  .panel, .steps li.step { border-top-color: var(--ink); }
+}
+
+/* A finished step's buttons are secondary, so the next step's primary button stands out (GUI-GREEN-068). */
+.steps li.step:has(.step-done:not([hidden])) button.primary { background: transparent; color: var(--ink); border-color: var(--line); font-weight: 500; }
+
+/* Round 6: ease of use. */
+/* The jump list is one menu on a narrow window (GUI-GREEN-068). */
+.jump-menu { display: none; }
+@media (max-width: 640px) {
+  nav.jump button, nav.jump .jump-label { display: none; }
+  .jump-menu { display: block; width: 100%; }
+}
+/* A field that takes the form's whole width (Settings' Show commands). */
+.fields label.wide { grid-column: 1 / -1; }

@@ -1,0 +1,293 @@
+# pkg/grind
+
+## Summary
+
+Does a node's hash work: finding the nonces of entries and layers, as fast
+as the machine allows (milestone M11, decision D109). It has three parts:
+
+- **Devices.** `Detect` lists the CPU, with its hashing features, and any
+  GPUs the system lists.
+- **Grinders.** A `Registry` holds one grinder per hash and kind of
+  device, plus a generic one that grinds any hash more slowly.
+- **Plans.** `Choose` picks a device and grinder for a hash, by name or
+  automatically, and says why.
+
+A `Manager` runs jobs inside a node against targets, so the user names
+what to work on and never a hash. A job can be started by hand, run on a
+schedule, or come from the node policy:
+
+- `tip` adds layers to the selected tip.
+- `pending` builds entries from pending transactions.
+- An entry hash adds layers to that one entry.
+
+The same code serves `poon build`, `poon work` and `poon grind`, the RPC and
+the GUI. Grinding is outside consensus: every search finds what the
+plain one-goroutine search finds for the same nonces.
+
+## Devices
+
+| Field | Meaning |
+| --- | --- |
+| `id` | What commands take: `cpu`, `gpu:0`, ... |
+| `kind`, `name`, `threads` | The kind (`cpu`, `gpu`), the model or vendor and driver, and the logical cores |
+| `features` | For the CPU: `sha` (x86 SHA-NI), `avx2`, `avx512f`, `asimd`, `sha2`, `sha3`, `sha512` (Arm) |
+| `hashes`, `generic` | The hashes it has a fast grinder for, and whether it can grind any other |
+| `auto_for` | The hashes for which `auto` picks it |
+| `note` | For example, a GPU found with no grinder for it yet |
+
+The CPU probe uses `klauspost/cpuid`. The GPU probe reads
+`/sys/class/drm/card*/device` on Linux (vendor, driver and PCI address).
+
+## The GPU grinder (D208)
+
+`gpu-opencl` searches layers of SHA-256 and SHA-512/256 series on any GPU
+with an OpenCL driver (NVIDIA, AMD and Intel ship one) on Linux, macOS
+and Windows, amd64 and arm64.
+
+- **No cgo.** The OpenCL library (`libOpenCL.so.1`, the macOS framework,
+  `OpenCL.dll`) is opened when devices are first listed, through
+  `ebitengine/purego`, so every release build has the grinder. A machine
+  with no library or driver lists its GPUs with a note saying why, and
+  `auto` uses the CPU. FreeBSD builds have no GPU grinder.
+- **Which GPU.** An OpenCL device is matched to a GPU the system lists by
+  its PCI address (the Khronos, NVIDIA or AMD extension), else by vendor in
+  order. A GPU no driver lists keeps a note; an OpenCL GPU the system does
+  not list (macOS, Windows) is added as the next `gpu:N`. Each grinder says
+  whether it runs on a device (`Grinder.Has`), so a GPU without a driver is
+  never offered.
+- **The kernel** (`opencl_kernel.cl`) hashes `entry ∥ nonce`, one padded
+  block, and keeps each work item's strongest layer as a key
+  `(strength+1) << 32 | (0xffffffff - offset)`; each work group writes its
+  largest key, so the result is the strongest layer, the lowest nonce among
+  equals: what the CPU returns for the same nonces.
+- **Chunks.** A search takes a chunk of nonces at a time (`Grinder.Chunk`):
+  about 50 ms of the device's work, timed when the
+  kernel is built (2^16 to 2^30). It looks at its context and counts tries
+  once a chunk.
+- **Entries.** Credit and pool entries are built by the credit path's own
+  search on the CPU (`node.BuildPending`), not through `engine.Grind`.
+- **Leveled layers.** Leveled grinding (`engine.GrindLeveled`, through
+  `Plan.Engine`) runs only the plan's hasher, and the OpenCL grinder's
+  hasher is the CPU's (`Grinder.HostNew`), so the GPU's search does not
+  reach jobs yet (RED-237, D626; the GPU path is Orange's backlog). `auto`
+  picks the CPU, and a plan that asks for a GPU runs the CPU's hasher on
+  the CPU's every core but one and says so in its reason.
+- **Failures.** If the driver fails mid-search, that range is searched on
+  the CPU instead, with the same result: on every core, with the CPU's
+  own fast search where there is one, looking at the context every 2^16
+  nonces, so a stop does not wait for the GPU's chunk
+  (`layer.SearchContext`). Later ranges stay
+  on the CPU for a minute, then the GPU is tried again. The error is
+  logged once and `OpenCLStatus` names the device and the error while it
+  lasts (RED-124, D209).
+- **Status.** `OpenCLStatus` says in one line how many OpenCL devices
+  were found, or why none (turned off, no library, no driver, no GPU
+  listed). `poon grind devices` prints it as `opencl` (the node's when it
+  answers), and `poon doctor`'s grind line adds it when no GPU grinds, so
+  a machine whose GPU is not listed at all still says why (GREEN-066).
+- `$POON_OPENCL=off` (or `0`, `false`, `no`, in any case) turns it off. `$POON_OPENCL_ALL=1` (or `true`, `yes`, `on`; RED-125) also takes OpenCL
+  devices that are not GPUs, such as PoCL on a CPU, which is how the tests
+  run on a machine with no GPU.
+- On Windows `OpenCL.dll` is loaded from System32 only, never from the
+  program's folder (RED-127, D209).
+- A driver that crashes or hangs inside a call is not caught: Go cannot
+  recover a fault in foreign code. `POON_OPENCL=off` keeps it away.
+
+Registering a grinder for kind `gpu` (or any other) makes devices used,
+with no other change. When two probes find the same id (the system's list and a grinder's
+own probe), the first one is kept.
+
+## Grinders and plans
+
+- The CPU has a `cpu-midstate` grinder for every hash `pkg/hash` knows. It
+  is a `hash.Grinder`, which keeps the digest's state after the fixed
+  prefix (ORANGE-006).
+- `cpu-blake3-cv` grinds BLAKE3 keeping BLAKE3's chaining values after the
+  prefix, which `hash.Grinder` cannot (ORANGE-009): an entry try of a
+  256-transaction entry goes from about 811 ns to 152 ns. It is
+  registered ahead of the midstate one, so it is BLAKE3's CPU grinder.
+- `blake3LayerLanes` tries sixteen BLAKE3 layer nonces at once on
+  AVX-512, about 5 times faster (ORANGE-011). It builds only with
+  `GOEXPERIMENT=simd`, which is experimental in Go 1.27; the opt-in
+  build wires it as `cpu-blake3-avx512` (below).
+- With `GOEXPERIMENT=simd` on an AVX-512 CPU, `cpu-sha256-avx512` and
+  `cpu-blake3-avx512` search sixteen layer nonces at once through
+  `Grinder.Search`, which gives a `layer.Search` (ORANGE-012): about 3.6
+  times the SHA-256 layer rate. A default build has neither.
+- `cpu-generic` grinds any hash through `hash.Lookup`, so a hash added to
+  `pkg/hash` can be ground at once. It gets a fast grinder by
+  registering one.
+- `Choose(devs, hashID, device, threads)` returns a `Plan{device, kind,
+  grinder, hash, threads, fallback, reason}`.
+  - `device` `""` or `auto` picks, by what the engine can run, in order
+    of preference (RED-237, D626):
+    1. A device other than the CPU whose fast grinder hashes on the device.
+    2. The CPU's fast grinder.
+    3. A device whose fast grinder hashes on the CPU (`HostNew`, such as
+       the GPU grinder).
+    4. A generic grinder, which sets `fallback`.
+  - `threads` 0 means every logical core but one, so the node stays
+    responsive. For a `HostNew` grinder the cores are the CPU's (the
+    listed CPU, else the machine's), as is the cap.
+  - An unknown device, or one with no grinder for the hash, is an error
+    that lists the devices there are.
+- `Plan.Engine(tried)` gives the `engine.Grind` that the credit path's
+  builds and leveled layers take. It searches on `threads` goroutines and counts
+  tries for a rate (ORANGE-007: the same result whatever the number of
+  workers).
+- `RunBench(ctx, plan, d)` grinds layers on a random entry for `d` and
+  reports tries a second. With the prefix saved, an entry try costs the
+  same as a layer try. It measures what jobs run, the plan's hasher on its
+  threads, not a grinder's `Search` (RED-237, D626).
+
+## Jobs
+
+A `Spec`:
+
+| Field | Meaning |
+| --- | --- |
+| `target` | `tip` (the selected tip, or the best branch while none is selected, such as an entry just built), `pending`, or a hash with a `Level` (below). `tx:TID` and a hash with no level are refused (`ErrNoLevelTx`, `ErrNoLevelHash`; RED-226, D603) |
+| `series`, `pools` | Narrow the pools; empty: every followed pool (for an entry, the pool that holds it) |
+| `device`, `threads` | As for `Choose`; empty: the node policy's `grind` section, then auto |
+| `for` | Stop after this long (`30s`, `2h`) |
+| `hours` | Work only within these local hours, `22-06` (across midnight is fine) |
+| `lease` | Stop unless renewed (`Renew`, `POST /v1/grind/{id}/renew`) within this long, 1s to 10m: a job its follower started ends when the follower is gone |
+
+The **`tx:TID` job** (GREEN-019) and the job on a hash with no level are
+refused by `Check` since RED-226 (D603): the credit path has no payment
+measure of their kind (Black, R91 D). Their runner paths
+(`runner.payment`, `pools` with an entry) and `until_from` went with
+CO-04 (D613): node.json's `until_from` is now an unknown key, and the
+job that has it is listed as refused (W-64).
+
+A job that would work now is refused at `Start` when no device can grind
+one of its hashes (`ErrNoDevice`), as build and work are. A job with
+`hours` is accepted, since its device may be there by then; it fails
+then if not (GREEN-017).
+
+Each job works in slices of 2 seconds (`Slice`). After each slice it looks
+again at its target, its hours and its goal. A layer search starts at a
+random nonce, so slices and jobs never repeat each other.
+
+- **States:** `running`, `waiting` (outside its hours, or nothing to work
+  on, with the reason and a `hint` of what would help, such as building
+  an entry first for a tip job), `done`, `stopped` and `failed`. A
+  stopped job's reason says why: `stopped`, its lease ran out, or the
+  node stopped.
+- **Events:** `start` (once, with the spec), `plan` (the device and
+  grinder for a pool's hash), `progress` (tries, and the rate since the
+  last one, at most once a second: `ProgressEvery`), `found` (the layer or
+  entry), `waiting` (with the hint) and `end`. `start`, `waiting` and
+  `end` are job-wide: they have no series or pool, and a watch filter on
+  series or pools passes them when the job's spec can work on one of
+  them. They go to `OnEvent` listeners, which the daemon sends to the
+  watch stream as kind `grind`.
+- **Limits:**
+  - At most 20 jobs at once (`MaxJobs`): the 16 a schedule may hold and
+    `UserJobs` (4) more, so a full schedule, even all waiting, never
+    blocks a job a user or follower starts (GREEN-035, D135). A start
+    holds its slot from the count to the insert, so concurrent starts
+    cannot pass it (RED-014).
+  - The last 32 ended jobs are kept (`MaxDone`).
+  - Threads are capped at the device's.
+  - Stopping a job keeps what it found.
+- **Schedule:** `Schedule(section)` applies a node policy's `grind`
+  section while the node runs. When only the jobs change it applies the
+  difference: a running policy job still scheduled keeps its ID, tries
+  and rate, and only the jobs taken out stop, with the reason "the
+  schedule changed"; a changed device or threads restarts every policy
+  job (GREEN-036). It returns the running job of
+  each scheduled job, kept or new, in the schedule's order (GREEN-035,
+  D135), so `PUT /v1/grind/schedule`
+  and `poon grind schedule` need no reload and leave user jobs running.
+  Calls run one at a time, so two never leave both policies' jobs
+  running (RED-013).
+- **Refused jobs (W-64, W-72, D584):** a policy job nodepolicy refuses
+  (a key, `level`, later `target` keyword or `hours` form this release
+  does not know, `GrindJob.Refused`; W-73)
+  never runs; the others start. `Schedule` logs it with its index and
+  reason, and `Jobs` lists it with ID 0, state `refused` (`StateRefused`,
+  counted as done) and the reason `refused: unknown key K (a newer
+  poon?)`. `nodepolicy.GrindLevels` is `ParseLevel`'s names (a test
+  holds the two together).
+- **Totals:** these feed the `poon_grind_tries_total{device,hash}` and
+  `poon_grind_jobs{state}` metrics.
+
+## Jobs at a level (S8-08, D365)
+
+A `Spec` with `Level` (`pool-entry`, `credit-entry` or `transaction`,
+`ParseLevel`) and `PoolID` grinds leveled layers on `Target`, a hash at
+that level, in that pool of `Series`. `Check` refuses a level without a
+hash target, series or pool id, with `pools`, and a
+`pool_id` without a level; a batch's layers are not a job's. The runner
+(`runner.leveled`) works a `Slice` at a time through
+`node.Node.WorkLeveled` with the job's plan, counts tries and layers as
+any job, and waits, saying why, while the node does not hold the target.
+`SpecOf` carries a schedule entry's `level` and `pool_id`.
+
+## Extending
+
+- **A new kind of device:** call `Default.RegisterProbe(func() []Device)`
+  and `Default.Register(Grinder{Kind: ..., Hash: id, New: ...})`. `New`
+  returns a `hash.NewHasher`, a maker of `hash.Hasher` (`Hash(suffix)`
+  after a fixed prefix). Each search worker makes its own. The search
+  loops in `pkg/engine` (`GrindLeveled`) and `pkg/layer` (`GrindWith`) take
+  any hasher, so a device needs no change elsewhere.
+- **A new hash:** `cpu-generic` grinds it as soon as `pkg/hash` knows it.
+  For speed, register a grinder for it.
+- **A device that searches whole ranges itself,** as a GPU kernel does:
+  a `Search` with a `Chunk` (see the GPU grinder above).
+
+## Tests
+
+- `grind_test.go`:
+  - The default plans for every hash.
+  - The fast and generic grinders agree with `layer.Grind` on one thread
+    and several.
+  - A registered test device is picked by auto for its hash only.
+- `blue115_test.go` (RED-237): with a GPU whose grinder hashes on the CPU,
+  auto picks the CPU; a plan for the GPU runs on the CPU's cores and says
+  so; bench runs the plan's hasher, never the search.
+  - GPUs from a fake `/sys/class/drm`.
+- `opencl_test.go` (with `POON_OPENCL_ALL=1` and any OpenCL driver, such as
+  PoCL): the GPU search equals the CPU's for both hashes, ranges of any
+  length, across a 32-bit word and up to the last nonce; a plan grinds
+  through chunks with the CPU's result; devices are matched by PCI address
+  and vendor.
+  - Hours windows and spec checks.
+  - Every kind of job on a real node: pending builds an entry, tip selects
+    it, an entry job stops at its from(e), waiting, stop and `for`, along
+    with the events, totals, limits and bench.
+  - `TestJobEvents`: one start per job, progress at most once a second,
+    hints, and a build's try counted. `TestLease`: a lapsed lease stops
+    a job, a renewed one runs on. `TestTxTarget`: a payment from pending
+    to safe.
+- `blake3_test.go`, `blake3_lanes_test.go` (with `GOEXPERIMENT=simd`):
+  both BLAKE3 grinders agree with the plain search.
+- `pkg/rpc/grind_test.go`: the endpoints, the plan and rate in build and
+  work replies, bad options, the view token, and the metrics.
+- `pkg/daemon/grind_test.go`: policy jobs run by themselves, put events on
+  the watch stream, and wait outside their hours.
+- `pkg/cli/grind_test.go`: every `poon grind` command, `poon work -for`
+  with a device, an interrupted `run` that stops its job and exits 0, a
+  lapsed lease, and the schedule with and without a running node.
+- `pkg/watch`'s `TestGrindJobEvents`: job-wide events reach a watcher of
+  the job's series and pools.
+
+## Types
+
+Every exported type, with the first sentence of its doc comment (step 9, S9-18, D453). When a type is added, renamed or removed, change its row here.
+
+| Type | What it is |
+| --- | --- |
+| `Bench` | Bench is what a benchmark measured for one plan. |
+| `Defaults` | Defaults are the node policy's device and threads, for jobs that name none. |
+| `Device` | Device is one piece of hardware that could grind. |
+| `Event` | Event reports what a job did. |
+| `Grinder` | Grinder grinds one hash, or any hash, on one kind of device. |
+| `Job` | Job is a job's state, as replies show it. |
+| `Kind` | Kind is a kind of device. |
+| `Manager` | Manager runs the jobs of one node. |
+| `Plan` | Plan is how one search grinds: on which device, with which grinder and how many threads. |
+| `Registry` | Registry holds the grinders and device probes. |
+| `Spec` | Spec says what a job does. |
